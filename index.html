@@ -105,7 +105,7 @@
   .hcard:hover{box-shadow:0 4px 14px rgba(107,74,61,0.08);}
   .hcard-top{display:flex;align-items:center;gap:8px;}
   .hcard-name{font-size:14px;margin:0;display:flex;align-items:center;gap:4px;color:var(--brown);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-  .hcard-coat{font-size:10px;color:var(--tan);margin:2px 0 0;}
+  .hcard-coat{font-size:10px;color:var(--tan);margin:2px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .hcard-tags{display:flex;gap:4px;flex-wrap:wrap;margin-top:8px;}
 
   .close-x{background:none;border:none;font-size:22px;line-height:1;color:var(--tan);cursor:pointer;}
@@ -292,7 +292,7 @@ function allMarksList(){ return [...BUILTIN_MARKS, ...db.customMarks]; }
 
 /* ---------- state ---------- */
 let db = { hamsters: [], records: [], customPatterns: [], customMarks: [] };
-let ui = { tab: "overview", editing: null, detailId: null, showBreedForm: false, treeSelected: "", search: "", genderFilter: "全部" };
+let ui = { tab: "overview", editing: null, detailId: null, showBreedForm: false, editingBreedingId: null, treeSelected: "", search: "", genderFilter: "全部" };
 let currentPhoto = "";
 let currentPatterns = [];
 let currentMarks = [];
@@ -366,7 +366,7 @@ function renderTabs(){
   ).join("");
 }
 function switchTab(t){
-  ui.tab = t; ui.editing = null; ui.detailId = null; ui.showBreedForm = false;
+  ui.tab = t; ui.editing = null; ui.detailId = null; ui.showBreedForm = false; ui.editingBreedingId = null;
   render();
 }
 function renderContent(){
@@ -386,6 +386,11 @@ function overviewHtml(){
   const patternHtml = Object.keys(patternCounts).length === 0
     ? `<p class="empty-msg" style="padding:8px 0">尚無資料</p>`
     : `<div class="row-wrap">${Object.entries(patternCounts).map(([p,c])=>`<span class="pill pill-pink">${esc(p)} ×${c}</span>`).join("")}</div>`;
+  const markCounts = {};
+  db.hamsters.forEach(h => h.marks.forEach(m => markCounts[m] = (markCounts[m]||0)+1));
+  const markHtml = Object.keys(markCounts).length === 0
+    ? `<p class="empty-msg" style="padding:8px 0">尚無資料</p>`
+    : `<div class="row-wrap">${Object.entries(markCounts).map(([m,c])=>`<span class="pill pill-gray">${esc(m)} ×${c}</span>`).join("")}</div>`;
   const recent = [...db.hamsters].slice(-3).reverse();
   const recentHtml = db.hamsters.length === 0
     ? `<p class="empty-msg" style="padding:8px 0">還沒有鼠寶檔案，去「鼠寶檔案」新增第一隻吧 🐾</p>`
@@ -402,6 +407,7 @@ function overviewHtml(){
       <div class="card stat"><p class="num font-display female">${female}</p><p class="label">母鼠</p></div>
     </div>
     <div class="card"><p style="margin:0 0 8px;font-size:14px">花色分布</p>${patternHtml}</div>
+    <div class="card"><p style="margin:0 0 8px;font-size:14px">顯班分布</p>${markHtml}</div>
     <div class="card"><p style="margin:0 0 8px;font-size:14px">最近加入</p>${recentHtml}</div>
   `;
 }
@@ -411,13 +417,25 @@ function hamstersHtml(){
   if(ui.editing !== null) return hamsterFormHtml(ui.editing);
   if(ui.detailId) return hamsterDetailHtml(ui.detailId);
 
+  return `
+    <div class="row">
+      <input class="input" id="hamster-search-input" placeholder="搜尋名字..." value="${esc(ui.search)}" oninput="onSearchInput(this.value)">
+      <select class="input" style="max-width:88px" onchange="ui.genderFilter=this.value; renderHamsterList();">
+        ${["全部","公","母"].map(g=>`<option ${ui.genderFilter===g?'selected':''}>${g}</option>`).join("")}
+      </select>
+      <button class="btn btn-primary" style="white-space:nowrap" onclick="openForm(null)">+ 新增</button>
+    </div>
+    <div id="hamster-list">${hamsterListHtml()}</div>
+  `;
+}
+function hamsterListHtml(){
   const filtered = db.hamsters.filter(h => {
     const matchSearch = h.name.toLowerCase().includes(ui.search.toLowerCase());
     const matchGender = ui.genderFilter === "全部" || h.gender === ui.genderFilter;
     return matchSearch && matchGender;
   });
 
-  const listHtml = filtered.length === 0
+  return filtered.length === 0
     ? `<p class="empty-msg">還沒有符合的鼠寶檔案 🐹</p>`
     : `<div class="hlist">${filtered.map(h => `
       <div class="hcard" onclick="openDetail('${h.id}')">
@@ -425,22 +443,19 @@ function hamstersHtml(){
           ${avatarHtml(h.photo, h.name, 40)}
           <div style="min-width:0">
             <p class="hcard-name">${esc(h.name)} ${genderIcon(h.gender)}</p>
-            <p class="hcard-coat">${esc(h.coatType)}</p>
+            <p class="hcard-coat">${esc(h.coatType)}${h.birthday ? " ・ " + esc(h.birthday) : ""}</p>
           </div>
         </div>
-        <div class="hcard-tags">${h.patterns.slice(0,2).map(p=>`<span class="pill pill-pink">${esc(p)}</span>`).join("")}</div>
+        <div class="hcard-tags">${h.patterns.slice(0,2).map(p=>`<span class="pill pill-pink">${esc(p)}</span>`).join("")}${h.marks.slice(0,2).map(m=>`<span class="pill pill-gray">${esc(m)}</span>`).join("")}</div>
       </div>`).join("")}</div>`;
-
-  return `
-    <div class="row">
-      <input class="input" placeholder="搜尋名字..." value="${esc(ui.search)}" oninput="ui.search=this.value; renderContent();">
-      <select class="input" style="max-width:88px" onchange="ui.genderFilter=this.value; renderContent();">
-        ${["全部","公","母"].map(g=>`<option ${ui.genderFilter===g?'selected':''}>${g}</option>`).join("")}
-      </select>
-      <button class="btn btn-primary" style="white-space:nowrap" onclick="openForm(null)">+ 新增</button>
-    </div>
-    ${listHtml}
-  `;
+}
+function renderHamsterList(){
+  const el = document.getElementById('hamster-list');
+  if(el) el.innerHTML = hamsterListHtml();
+}
+function onSearchInput(val){
+  ui.search = val;
+  renderHamsterList();
 }
 function openDetail(id){ ui.detailId = id; renderContent(); }
 function openForm(hamster){
@@ -762,14 +777,14 @@ function breedingCardHtml(r){
         <div class="pup-badge">
           <span>${esc(p.name||"未命名")}</span> ${genderIcon(p.gender)}
           ${p.patterns.slice(0,2).map(pt=>`<span style="font-size:10px;color:var(--tan)">${esc(pt)}</span>`).join("")}
-          <button class="pup-add-btn" onclick='addPupToHamsters("${r.id}","${p.id}")'>+檔案</button>
+          <button class="pup-add-btn" onclick='event.stopPropagation(); addPupToHamsters("${r.id}","${p.id}")'>+檔案</button>
         </div>`).join("")}
     </div>`;
   return `
-    <div class="brec-card">
+    <div class="brec-card" style="cursor:pointer" onclick="editBreeding('${r.id}')">
       <div class="brec-head">
         <p class="brec-pair"><span class="male">♂ ${nameOf(r.fatherId)}</span> × <span class="female">♀ ${nameOf(r.motherId)}</span></p>
-        <button class="close-x" style="font-size:14px" onclick="deleteBreeding('${r.id}')">刪除</button>
+        <button class="close-x" style="font-size:14px" onclick="event.stopPropagation(); deleteBreeding('${r.id}')">刪除</button>
       </div>
       <p class="brec-date">配對：${r.pairDate||"—"}　生產：${r.birthDate||"—"}</p>
       ${r.notes ? `<p class="brec-note">「${esc(r.notes)}」</p>` : ""}
@@ -779,24 +794,34 @@ function breedingCardHtml(r){
 }
 function openBreedForm(){
   ui.showBreedForm = true;
+  ui.editingBreedingId = null;
   currentLitter = [];
+  renderContent();
+}
+function editBreeding(id){
+  const r = db.records.find(x=>x.id===id);
+  if(!r) return;
+  ui.showBreedForm = true;
+  ui.editingBreedingId = id;
+  currentLitter = r.litter.map(p => ({ ...p, patterns: [...p.patterns] }));
   renderContent();
 }
 function breedingFormHtml(){
   const fathers = db.hamsters.filter(h=>h.gender==="公");
   const mothers = db.hamsters.filter(h=>h.gender==="母");
+  const r = ui.editingBreedingId ? db.records.find(x=>x.id===ui.editingBreedingId) : null;
   return `
     <div class="card">
-      <p class="font-display" style="margin:0 0 14px;font-size:18px">新增配種紀錄</p>
+      <p class="font-display" style="margin:0 0 14px;font-size:18px">${r ? "編輯配種紀錄" : "新增配種紀錄"}</p>
       <div class="grid-2" style="margin-bottom:12px">
         <div><label class="label-sm">爸爸</label>
-          <select class="input" id="b-father"><option value="">請選擇</option>${fathers.map(f=>`<option value="${f.id}">${esc(f.name)}</option>`).join("")}</select>
+          <select class="input" id="b-father"><option value="">請選擇</option>${fathers.map(f=>`<option value="${f.id}" ${r&&r.fatherId===f.id?'selected':''}>${esc(f.name)}</option>`).join("")}</select>
         </div>
         <div><label class="label-sm">媽媽</label>
-          <select class="input" id="b-mother"><option value="">請選擇</option>${mothers.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select>
+          <select class="input" id="b-mother"><option value="">請選擇</option>${mothers.map(m=>`<option value="${m.id}" ${r&&r.motherId===m.id?'selected':''}>${esc(m.name)}</option>`).join("")}</select>
         </div>
-        <div><label class="label-sm">配對日期</label><input class="input" type="date" id="b-pairdate"></div>
-        <div><label class="label-sm">生產日期</label><input class="input" type="date" id="b-birthdate"></div>
+        <div><label class="label-sm">配對日期</label><input class="input" type="date" id="b-pairdate" value="${r?r.pairDate||"":""}"></div>
+        <div><label class="label-sm">生產日期</label><input class="input" type="date" id="b-birthdate" value="${r?r.birthDate||"":""}"></div>
       </div>
 
       <div style="margin-bottom:12px">
@@ -809,11 +834,11 @@ function breedingFormHtml(){
 
       <div style="margin-bottom:16px">
         <label class="label-sm">備註</label>
-        <textarea class="input" id="b-notes" rows="2" placeholder="配種狀況等紀錄"></textarea>
+        <textarea class="input" id="b-notes" rows="2" placeholder="配種狀況等紀錄">${r?esc(r.notes||""):""}</textarea>
       </div>
 
       <div class="row">
-        <button class="btn btn-flex" onclick="ui.showBreedForm=false; renderContent();">取消</button>
+        <button class="btn btn-flex" onclick="ui.showBreedForm=false; ui.editingBreedingId=null; renderContent();">取消</button>
         <button class="btn btn-primary btn-flex" onclick="submitBreedingForm()">儲存紀錄</button>
       </div>
     </div>
@@ -858,16 +883,21 @@ function submitBreedingForm(){
   const motherId = document.getElementById('b-mother').value;
   if(!fatherId || !motherId){ alert("請選擇爸爸和媽媽"); return; }
   const record = {
-    id: uid(),
+    id: ui.editingBreedingId || uid(),
     fatherId, motherId,
     pairDate: document.getElementById('b-pairdate').value,
     birthDate: document.getElementById('b-birthdate').value,
     notes: document.getElementById('b-notes').value,
     litter: currentLitter.map(p=>({...p})),
   };
-  db.records.push(record);
+  if(ui.editingBreedingId){
+    db.records = db.records.map(r => r.id === ui.editingBreedingId ? record : r);
+  }else{
+    db.records.push(record);
+  }
   saveRecords();
   ui.showBreedForm = false;
+  ui.editingBreedingId = null;
   renderContent();
 }
 function deleteBreeding(id){
@@ -943,7 +973,7 @@ function treeBoxHtml(h, highlight, fallbackText){
     <div class="tree-box ${highlight?'hl':''}">
       ${avatarHtml(h.photo, h.name, 34)}
       <p>${esc(h.name)}</p>
-      <p class="sub">${esc(h.patterns[0] || h.coatType)}</p>
+      <p class="sub">${esc(h.patterns[0] || h.coatType)}${h.marks.length ? " ・ " + esc(h.marks[0]) : ""}</p>
     </div>
   `;
 }
