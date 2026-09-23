@@ -83,6 +83,7 @@
   .toggle-btn{flex:1;padding:9px 0;border-radius:12px;border:1px solid var(--border);background:rgba(255,255,255,0.85);font-family:inherit;font-size:14px;color:var(--gray-text);cursor:pointer;text-align:center;}
   .toggle-btn.sel-pink{background:var(--pink);border-color:var(--pink-dark);color:#fff;}
   .toggle-btn.sel-gold{background:var(--gold);border-color:var(--gold-dark);color:#fff;}
+  .toggle-btn.sel-tan{background:var(--brown);border-color:var(--brown-dark);color:#fff;}
 
   .chip{padding:6px 13px;border-radius:999px;font-size:13px;border:1px solid var(--border);background:rgba(255,255,255,0.85);color:var(--gray-text);cursor:pointer;font-family:inherit;}
   .chip.sel-pink{background:var(--pink);border-color:var(--pink-dark);color:#fff;}
@@ -283,6 +284,7 @@ if(useFirestore){
 const BUILTIN_PATTERNS = ["蜜波利","黑波利","藍波利","巧波利"];
 const BUILTIN_MARKS = ["雨點","眼線"];
 const COAT_OPTIONS = ["直毛","捲毛"];
+const STATUS_OPTIONS = ["飼養中","已送養","已過世"];
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
 const esc = (s) => (s || "").toString().replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -292,7 +294,7 @@ function allMarksList(){ return [...BUILTIN_MARKS, ...db.customMarks]; }
 
 /* ---------- state ---------- */
 let db = { hamsters: [], records: [], customPatterns: [], customMarks: [] };
-let ui = { tab: "overview", editing: null, detailId: null, showBreedForm: false, editingBreedingId: null, treeSelected: "", search: "", genderFilter: "全部" };
+let ui = { tab: "overview", editing: null, detailId: null, showBreedForm: false, editingBreedingId: null, treeSelected: "", search: "", genderFilter: "全部", statusFilter: "飼養中" };
 let currentPhoto = "";
 let currentPatterns = [];
 let currentMarks = [];
@@ -379,15 +381,18 @@ function renderContent(){
 
 /* ---------- overview ---------- */
 function overviewHtml(){
-  const male = db.hamsters.filter(h=>h.gender==="公").length;
-  const female = db.hamsters.filter(h=>h.gender==="母").length;
+  const active = db.hamsters.filter(h => (h.status||"飼養中") === "飼養中");
+  const adopted = db.hamsters.filter(h => h.status === "已送養").length;
+  const deceased = db.hamsters.filter(h => h.status === "已過世").length;
+  const male = active.filter(h=>h.gender==="公").length;
+  const female = active.filter(h=>h.gender==="母").length;
   const patternCounts = {};
-  db.hamsters.forEach(h => h.patterns.forEach(p => patternCounts[p] = (patternCounts[p]||0)+1));
+  active.forEach(h => h.patterns.forEach(p => patternCounts[p] = (patternCounts[p]||0)+1));
   const patternHtml = Object.keys(patternCounts).length === 0
     ? `<p class="empty-msg" style="padding:8px 0">尚無資料</p>`
     : `<div class="row-wrap">${Object.entries(patternCounts).map(([p,c])=>`<span class="pill pill-pink">${esc(p)} ×${c}</span>`).join("")}</div>`;
   const markCounts = {};
-  db.hamsters.forEach(h => h.marks.forEach(m => markCounts[m] = (markCounts[m]||0)+1));
+  active.forEach(h => h.marks.forEach(m => markCounts[m] = (markCounts[m]||0)+1));
   const markHtml = Object.keys(markCounts).length === 0
     ? `<p class="empty-msg" style="padding:8px 0">尚無資料</p>`
     : `<div class="row-wrap">${Object.entries(markCounts).map(([m,c])=>`<span class="pill pill-gray">${esc(m)} ×${c}</span>`).join("")}</div>`;
@@ -402,12 +407,19 @@ function overviewHtml(){
 
   return `
     <div class="grid-3">
-      <div class="card stat"><p class="num font-display">${db.hamsters.length}</p><p class="label">總鼠寶數</p></div>
+      <div class="card stat"><p class="num font-display">${active.length}</p><p class="label">鼠舍現有數</p></div>
       <div class="card stat"><p class="num font-display male">${male}</p><p class="label">公鼠</p></div>
       <div class="card stat"><p class="num font-display female">${female}</p><p class="label">母鼠</p></div>
     </div>
-    <div class="card"><p style="margin:0 0 8px;font-size:14px">花色分布</p>${patternHtml}</div>
-    <div class="card"><p style="margin:0 0 8px;font-size:14px">顯班分布</p>${markHtml}</div>
+    <div class="card">
+      <div class="row-wrap">
+        <span class="pill pill-pink">已送養 ×${adopted}</span>
+        <span class="pill pill-gray">已過世 ×${deceased}</span>
+        <span class="pill pill-tan">累計總數 ×${db.hamsters.length}</span>
+      </div>
+    </div>
+    <div class="card"><p style="margin:0 0 8px;font-size:14px">花色分布（現有）</p>${patternHtml}</div>
+    <div class="card"><p style="margin:0 0 8px;font-size:14px">顯班分布（現有）</p>${markHtml}</div>
     <div class="card"><p style="margin:0 0 8px;font-size:14px">最近加入</p>${recentHtml}</div>
   `;
 }
@@ -425,14 +437,21 @@ function hamstersHtml(){
       </select>
       <button class="btn btn-primary" style="white-space:nowrap" onclick="openForm(null)">+ 新增</button>
     </div>
+    <div class="row">
+      <select class="input" onchange="ui.statusFilter=this.value; renderHamsterList();">
+        ${["全部","飼養中","已送養","已過世"].map(s=>`<option ${ (ui.statusFilter||'飼養中')===s?'selected':''}>${s}</option>`).join("")}
+      </select>
+    </div>
     <div id="hamster-list">${hamsterListHtml()}</div>
   `;
 }
 function hamsterListHtml(){
+  const statusFilter = ui.statusFilter || "飼養中";
   const filtered = db.hamsters.filter(h => {
     const matchSearch = h.name.toLowerCase().includes(ui.search.toLowerCase());
     const matchGender = ui.genderFilter === "全部" || h.gender === ui.genderFilter;
-    return matchSearch && matchGender;
+    const matchStatus = statusFilter === "全部" || (h.status||"飼養中") === statusFilter;
+    return matchSearch && matchGender && matchStatus;
   });
 
   return filtered.length === 0
@@ -445,9 +464,21 @@ function hamsterListHtml(){
             <p class="hcard-name">${esc(h.name)} ${genderIcon(h.gender)}</p>
             <p class="hcard-coat">${esc(h.coatType)}${h.birthday ? " ・ " + esc(h.birthday) : ""}</p>
           </div>
+          ${statusBadgeHtml(h.status)}
         </div>
         <div class="hcard-tags">${h.patterns.slice(0,2).map(p=>`<span class="pill pill-pink">${esc(p)}</span>`).join("")}${h.marks.slice(0,2).map(m=>`<span class="pill pill-gray">${esc(m)}</span>`).join("")}</div>
       </div>`).join("")}</div>`;
+}
+function statusBadgeHtml(status){
+  const s = status || "飼養中";
+  if(s === "飼養中") return "";
+  const cls = s === "已送養" ? "pill-pink" : "pill-gray";
+  return `<span class="pill ${cls}" style="margin-left:auto;flex-shrink:0;align-self:flex-start">${esc(s)}</span>`;
+}
+function statusPillHtml(status){
+  const s = status || "飼養中";
+  const cls = s === "飼養中" ? "pill-tan" : (s === "已送養" ? "pill-pink" : "pill-gray");
+  return `<span class="pill ${cls}">${esc(s)}</span>`;
 }
 function renderHamsterList(){
   const el = document.getElementById('hamster-list');
@@ -490,6 +521,7 @@ function hamsterDetailHtml(id){
         <button class="close-x" onclick="ui.detailId=null; renderContent();">×</button>
       </div>
       <div class="row-wrap" style="margin-top:12px">
+        ${statusPillHtml(h.status)}
         ${tagsHtml(h)}
         ${h.marks.map(m=>`<span class="pill pill-gray">${esc(m)}</span>`).join("")}
       </div>
@@ -543,6 +575,13 @@ function hamsterFormHtml(h){
           <div class="toggle-group" id="f-coat-group">
             ${COAT_OPTIONS.map(cc=>`<button type="button" class="toggle-btn ${(h.coatType||'直毛')===cc?'sel-gold':''}" data-g="${cc}" onclick="selectToggle('f-coat-group',this,'sel-gold')">${cc}</button>`).join("")}
           </div>
+        </div>
+      </div>
+
+      <div style="margin-bottom:12px">
+        <label class="label-sm">狀態</label>
+        <div class="toggle-group" id="f-status-group">
+          ${STATUS_OPTIONS.map(s=>`<button type="button" class="toggle-btn ${(h.status||'飼養中')===s?'sel-tan':''}" data-g="${s}" onclick="selectToggle('f-status-group',this,'sel-tan')">${s}</button>`).join("")}
         </div>
       </div>
 
@@ -732,6 +771,7 @@ function submitHamsterForm(id){
   if(!name){ alert("請輸入名字"); return; }
   const genderBtn = document.querySelector('#f-gender-group .sel-pink');
   const coatBtn = document.querySelector('#f-coat-group .sel-gold');
+  const statusBtn = document.querySelector('#f-status-group .sel-tan');
   const obj = {
     id,
     name,
@@ -739,6 +779,7 @@ function submitHamsterForm(id){
     birthday: document.getElementById('f-birthday').value,
     source: document.getElementById('f-source').value,
     coatType: coatBtn ? coatBtn.dataset.g : "直毛",
+    status: statusBtn ? statusBtn.dataset.g : "飼養中",
     patterns: [...currentPatterns],
     marks: [...currentMarks],
     fatherId: document.getElementById('f-father').value,
@@ -912,7 +953,7 @@ function addPupToHamsters(recordId, pupId){
   if(!pup) return;
   const h = {
     id: uid(), name: pup.name || "未命名", gender: pup.gender, birthday: record.birthDate,
-    source: "自家繁殖", coatType: pup.coatType, patterns: pup.patterns, marks: [],
+    source: "自家繁殖", coatType: pup.coatType, status: "飼養中", patterns: pup.patterns, marks: [],
     fatherId: record.fatherId, motherId: record.motherId, photo: "", notes: "",
   };
   db.hamsters.push(h);
